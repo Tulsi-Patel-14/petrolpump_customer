@@ -12,7 +12,8 @@ export interface Transaction {
   customerName?: string;
   date: string; // ISO format or formatted string
   time: string;
-  fuelType: 'Petrol' | 'Diesel' | 'CNG';
+  fuelType: 'Petrol' | 'Diesel' | 'CNG' | string;
+  paymentMode?: 'Cash' | 'UPI' | 'Card' | string;
   quantity: number; // in Liters/Kg
   fuelTotal?: number; // total before discount
   discountAmount?: number; // discount applied

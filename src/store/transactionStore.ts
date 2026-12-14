@@ -69,7 +69,16 @@ const mapTransaction = (t: any): Transaction => {
     workerId,
     customerId,
     customerName,
-    fuelType: t.fuelType || t.fuelCategory || t.type || 'Fuel',
+    fuelType: t.fuelType || t.fuel_type || t.fuelCategory || t.type || 'N/A',
+    paymentMode:
+      t.paymentMode ||
+      t.payment_mode ||
+      t.paymentMethod ||
+      t.payment_method ||
+      t.paymentType ||
+      t.payment_type ||
+      t.mode ||
+      undefined,
     quantity: Number(t.litres ?? t.quantity ?? t.liters ?? 0),
     amount,
     fuelTotal,
