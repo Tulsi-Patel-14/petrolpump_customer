@@ -21,6 +21,7 @@ export const generateReceiptHtml = (transaction: any, transactionId: string): st
   const customerId = transaction.customerId || '';
   const groupName = transaction.groupName || '';
   const fuelType = transaction.fuelType || 'Fuel';
+  const paymentMode = transaction.paymentMode || 'N/A';
   const quantity = Number(transaction.quantity || transaction.litres || transaction.liters || 0);
   const fuelTotal = Number(transaction.fuelTotal || (transaction.amount + (transaction.discountAmount || 0)));
   const discountAmount = Number(transaction.discountAmount || 0);
@@ -212,6 +213,10 @@ export const generateReceiptHtml = (transaction: any, transactionId: string): st
         <span class="info-label">Group Name</span>
         <span class="info-value">${groupName}</span>
       </div>` : ''}
+      <div class="info-row">
+        <span class="info-label">Payment Mode</span>
+        <span class="info-value">${paymentMode}</span>
+      </div>
     </div>
 
     <table class="item-table">
@@ -350,6 +355,7 @@ export const downloadReceiptPdf = async (transaction: any): Promise<string> => {
       const timeStr = transaction.time || new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
       const workerName = transaction.workerName || 'Pump Attendant';
       const fuelType = transaction.fuelType || 'Fuel';
+      const paymentMode = transaction.paymentMode || 'N/A';
       const quantity = Number(transaction.quantity || transaction.litres || transaction.liters || 0);
       const fuelTotal = Number(transaction.fuelTotal || (transaction.amount + (transaction.discountAmount || 0)));
       const discountAmount = Number(transaction.discountAmount || 0);
@@ -394,77 +400,90 @@ export const downloadReceiptPdf = async (transaction: any): Promise<string> => {
       doc.setFont('helvetica', 'normal');
       doc.text(`${workerName} ${transaction.workerId ? `(${transaction.workerId})` : ''}`, 65, 61);
 
+      let currentY = 68;
       if (transaction.customerName || transaction.customerId) {
         doc.setFont('helvetica', 'bold');
-        doc.text('Customer:', 20, 68);
+        doc.text('Customer:', 20, currentY);
         doc.setFont('helvetica', 'normal');
-        doc.text(`${transaction.customerName || 'Customer'} ${transaction.customerId ? `(${transaction.customerId})` : ''}`, 60, 68);
+        doc.text(`${transaction.customerName || 'Customer'} ${transaction.customerId ? `(${transaction.customerId})` : ''}`, 60, currentY);
+        currentY += 7;
       }
 
       if (transaction.groupName) {
         doc.setFont('helvetica', 'bold');
-        doc.text('Group Name:', 20, 75);
+        doc.text('Group Name:', 20, currentY);
         doc.setFont('helvetica', 'normal');
-        doc.text(transaction.groupName, 60, 75);
+        doc.text(transaction.groupName, 60, currentY);
+        currentY += 7;
       }
 
-      doc.line(20, 81, 190, 81);
+      doc.setFont('helvetica', 'bold');
+      doc.text('Payment Mode:', 20, currentY);
+      doc.setFont('helvetica', 'normal');
+      doc.text(String(paymentMode), 60, currentY);
+      currentY += 6;
+
+      doc.line(20, currentY, 190, currentY);
+      currentY += 4;
 
       // Table Headers
       doc.setFillColor(241, 245, 249);
-      doc.rect(20, 85, 170, 8, 'F');
+      doc.rect(20, currentY, 170, 8, 'F');
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(10);
       doc.setTextColor(51, 65, 85);
-      doc.text('FUEL DESCRIPTION', 24, 90.5);
-      doc.text('QTY (LTRS)', 110, 90.5, { align: 'center' });
-      doc.text('AMOUNT', 184, 90.5, { align: 'right' });
+      doc.text('FUEL DESCRIPTION', 24, currentY + 5.5);
+      doc.text('QTY (LTRS)', 110, currentY + 5.5, { align: 'center' });
+      doc.text('AMOUNT', 184, currentY + 5.5, { align: 'right' });
+      currentY += 16;
 
       // Table Row
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(11);
       doc.setTextColor(30, 41, 59);
-      doc.text(String(fuelType), 24, 101);
-      doc.text(quantity > 0 ? quantity.toFixed(2) : '-', 110, 101, { align: 'center' });
-      doc.text(`Rs. ${fuelTotal.toFixed(2)}`, 184, 101, { align: 'right' });
+      doc.text(String(fuelType), 24, currentY);
+      doc.text(quantity > 0 ? quantity.toFixed(2) : '-', 110, currentY, { align: 'center' });
+      doc.text(`Rs. ${fuelTotal.toFixed(2)}`, 184, currentY, { align: 'right' });
+      currentY += 5;
 
-      doc.line(20, 106, 190, 106);
+      doc.line(20, currentY, 190, currentY);
+      currentY += 6;
 
       // Totals Box
       doc.setFillColor(248, 250, 252);
-      doc.rect(20, 112, 170, 36, 'F');
+      doc.rect(20, currentY, 170, 36, 'F');
       doc.setDrawColor(226, 232, 240);
-      doc.rect(20, 112, 170, 36, 'S');
+      doc.rect(20, currentY, 170, 36, 'S');
 
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(10);
       doc.setTextColor(100, 116, 139);
-      doc.text('Subtotal Fuel Amount:', 25, 120);
+      doc.text('Subtotal Fuel Amount:', 25, currentY + 8);
       doc.setTextColor(30, 41, 59);
-      doc.text(`Rs. ${fuelTotal.toFixed(2)}`, 184, 120, { align: 'right' });
+      doc.text(`Rs. ${fuelTotal.toFixed(2)}`, 184, currentY + 8, { align: 'right' });
 
       if (discountAmount > 0) {
         doc.setTextColor(22, 163, 74);
-        doc.text(`Discount (${discountPercentage}%):`, 25, 127);
-        doc.text(`- Rs. ${discountAmount.toFixed(2)}`, 184, 127, { align: 'right' });
+        doc.text(`Discount (${discountPercentage}%):`, 25, currentY + 15);
+        doc.text(`- Rs. ${discountAmount.toFixed(2)}`, 184, currentY + 15, { align: 'right' });
       }
 
       doc.setDrawColor(203, 213, 225);
-      doc.line(25, 133, 185, 133);
+      doc.line(25, currentY + 21, 185, currentY + 21);
 
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(12);
       doc.setTextColor(0, 62, 92);
-      doc.text('FINAL AMOUNT PAID:', 25, 142);
+      doc.text('FINAL AMOUNT PAID:', 25, currentY + 30);
       doc.setFontSize(15);
-      doc.text(`Rs. ${finalAmount.toFixed(2)}`, 184, 142, { align: 'right' });
+      doc.text(`Rs. ${finalAmount.toFixed(2)}`, 184, currentY + 30, { align: 'right' });
 
       // Footer
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(9);
       doc.setTextColor(148, 163, 184);
-      doc.text('Thank you for your visit!', 105, 160, { align: 'center' });
-      doc.text(`Transaction Reference: ${transactionId}`, 105, 165, { align: 'center' });
+      doc.text('Thank you for your visit!', 105, currentY + 48, { align: 'center' });
+      doc.text(`Transaction Reference: ${transactionId}`, 105, currentY + 53, { align: 'center' });
 
       // Output base64 and write to filesystem
       const pdfDataUri = doc.output('datauristring');
