@@ -3,7 +3,16 @@ import { NavigationContainer } from '@react-navigation/native';
 import AuthNavigator from './AuthNavigator';
 import CustomerNavigator from './CustomerNavigator';
 import { useAuthStore } from '../store/authStore';
+import { useNotificationStore } from '../store/notificationStore';
 import LoadingScreen from '../components/LoadingScreen';
+import {
+  navigationRef,
+  flushPendingNotificationNavigation,
+} from './navigationRef';
+import {
+  registerCustomerDeviceToken,
+  startCustomerPushListeners,
+} from '../services/notificationService';
 
 const RootNavigator = () => {
   const { isAuthenticated, checkSession, user } = useAuthStore();
@@ -28,12 +37,22 @@ const RootNavigator = () => {
     init();
   }, [checkSession]);
 
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    void registerCustomerDeviceToken();
+    void useNotificationStore.getState().loadNotifications();
+    const cleanup = startCustomerPushListeners(() => {
+      void useNotificationStore.getState().loadNotifications();
+    });
+    return cleanup;
+  }, [isAuthenticated]);
+
   if (loading) {
     return <LoadingScreen message="Starting FuelApp..." />;
   }
 
   return (
-    <NavigationContainer>
+    <NavigationContainer ref={navigationRef} onReady={flushPendingNotificationNavigation}>
       {isAuthenticated ? <CustomerNavigator /> : <AuthNavigator />}
     </NavigationContainer>
   );

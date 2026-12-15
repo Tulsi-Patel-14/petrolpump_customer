@@ -9,6 +9,7 @@ import { useNavigation } from '@react-navigation/native';
 import { User, MapPin, QrCode, ArrowRight, History, IndianRupee, Edit, Users, Receipt, Clock, ChevronRight, Fuel } from 'lucide-react-native';
 import { formatIndianCurrency, formatNumberCompact } from '../../utils/format';
 import { verifyGeofenceAndNavigate } from '../../utils/geofenceHelper';
+import AdTicker from '../../components/AdTicker';
 
 const { width } = Dimensions.get('window');
 
@@ -58,6 +59,7 @@ const HomeScreen = () => {
       <StatusBar barStyle="light-content" backgroundColor="#052333" translucent={false} />
       <View style={{ backgroundColor: '#052333', height: insets.top, width: '100%' }} />
       <ScrollView
+        style={{ flex: 1 }}
         contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 80 }]}
         bounces={false}
       >
@@ -229,6 +231,7 @@ const HomeScreen = () => {
           )}
         </View>
       </ScrollView>
+      <AdTicker />
     </View>
   );
 };
