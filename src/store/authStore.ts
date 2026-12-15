@@ -10,7 +10,6 @@ interface AuthState {
   login: (mobile: string, otp: string) => Promise<boolean>;
   logout: () => Promise<void>;
   checkSession: () => Promise<void>;
-  updateUser: (updates: Partial<Customer>) => void;
 }
 
 export const useAuthStore = create<AuthState>((set) => ({
@@ -66,10 +65,5 @@ export const useAuthStore = create<AuthState>((set) => ({
       await AsyncStorage.removeItem('userToken');
     }
     set({ isAuthenticated: false, user: null });
-  },
-  updateUser: (updates) => {
-    set((state) => ({
-      user: state.user ? { ...state.user, ...updates } : null
-    }));
   },
 }));

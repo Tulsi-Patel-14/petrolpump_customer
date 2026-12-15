@@ -23,10 +23,14 @@ const TransactionDetailsScreen = () => {
   const [isLoading, setIsLoading] = useState(!transaction);
 
   useEffect(() => {
-    if (!transaction && transactionId) {
-      setIsLoading(true);
+    if (transactionId) {
+      if (!transaction) {
+        setIsLoading(true);
+      }
       getTransactionDetails(transactionId).then(data => {
-        if (data) setTransaction(data);
+        if (data) {
+          setTransaction((prev: any) => (prev ? { ...prev, ...data } : data));
+        }
         setIsLoading(false);
       });
     } else {
@@ -103,6 +107,14 @@ const TransactionDetailsScreen = () => {
                 <Text style={styles.infoValue}>{transaction.groupName}</Text>
               </View>
             ) : null}
+            <View style={styles.infoRow}>
+              <Text style={styles.infoLabel}>Fuel Type</Text>
+              <Text style={styles.infoValue}>{transaction.fuelType || 'N/A'}</Text>
+            </View>
+            <View style={styles.infoRow}>
+              <Text style={styles.infoLabel}>Payment Mode</Text>
+              <Text style={styles.infoValue}>{transaction.paymentMode || 'N/A'}</Text>
+            </View>
             <View style={styles.infoRow}>
               <Text style={styles.infoLabel}>Discount Percent</Text>
               <Text style={styles.infoValue}>{transaction.discountPercentage || 0}%</Text>
