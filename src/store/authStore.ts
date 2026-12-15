@@ -2,6 +2,8 @@ import { create } from 'zustand';
 import { Customer } from '../types/customer';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { fetchWithAuth } from '../services/apiClient';
+import { unregisterCustomerDeviceToken } from '../services/notificationService';
+import { useNotificationStore } from './notificationStore';
 
 interface AuthState {
   isAuthenticated: boolean;
@@ -45,6 +47,8 @@ export const useAuthStore = create<AuthState>((set) => ({
     }
   },
   logout: async () => {
+    await unregisterCustomerDeviceToken();
+    useNotificationStore.getState().reset();
     await AsyncStorage.removeItem('userToken');
     set({ isAuthenticated: false, user: null });
   },

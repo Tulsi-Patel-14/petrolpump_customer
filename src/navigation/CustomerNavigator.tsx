@@ -8,6 +8,7 @@ import QRScreen from '../screens/qr/QRScreen';
 import HistoryScreen from '../screens/history/HistoryScreen';
 import ProfileScreen from '../screens/profile/ProfileScreen';
 import TransactionDetailsScreen from '../screens/history/TransactionDetailsScreen';
+import NotificationsScreen from '../screens/notifications/NotificationsScreen';
 import { theme } from '../theme';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -94,6 +95,7 @@ const CustomerNavigator = () => {
     <Stack.Navigator screenOptions={{ headerShown: false }}>
       <Stack.Screen name="MainTabs" component={TabNavigator} />
       <Stack.Screen name="TransactionDetails" component={TransactionDetailsScreen} />
+      <Stack.Screen name="Notifications" component={NotificationsScreen} />
     </Stack.Navigator>
   );
 };

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AppHeader from '../../components/AppHeader';
@@ -17,7 +17,8 @@ const TransactionDetailsScreen = () => {
   const navigation = useNavigation<any>();
   const insets = useSafeAreaInsets();
   const [isDownloading, setIsDownloading] = useState(false);
-  const { transactionId } = route.params || {};
+  const { transactionId, autoDownloadInvoice } = route.params || {};
+  const invoiceTriggeredRef = useRef(false);
   const { transactions, getTransactionDetails } = useTransactionStore();
   const [transaction, setTransaction] = useState<any>(transactions.find(t => t.id === transactionId));
   const [isLoading, setIsLoading] = useState(!transaction);
@@ -37,6 +38,14 @@ const TransactionDetailsScreen = () => {
       setIsLoading(false);
     }
   }, [transactionId, getTransactionDetails]);
+
+  useEffect(() => {
+    if (autoDownloadInvoice && transaction && !invoiceTriggeredRef.current) {
+      invoiceTriggeredRef.current = true;
+      setIsDownloading(true);
+      void Promise.resolve(downloadReceiptPdf(transaction)).finally(() => setIsDownloading(false));
+    }
+  }, [autoDownloadInvoice, transaction]);
 
   if (isLoading) {
     return (
