@@ -1,12 +1,13 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Dimensions, Image, StatusBar, ActivityIndicator } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuthStore } from '../../store/authStore';
 import { useCustomerStore } from '../../store/customerStore';
 import { useTransactionStore } from '../../store/transactionStore';
+import { useNotificationStore } from '../../store/notificationStore';
 import { theme } from '../../theme';
-import { useNavigation } from '@react-navigation/native';
-import { User, MapPin, QrCode, ArrowRight, History, IndianRupee, Edit, Users, Receipt, Clock, ChevronRight, Fuel } from 'lucide-react-native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { User, MapPin, QrCode, ArrowRight, History, IndianRupee, Edit, Users, Receipt, Clock, ChevronRight, Fuel, Bell } from 'lucide-react-native';
 import { formatIndianCurrency, formatNumberCompact } from '../../utils/format';
 import { verifyGeofenceAndNavigate } from '../../utils/geofenceHelper';
 import AdTicker from '../../components/AdTicker';
@@ -26,11 +27,18 @@ const HomeScreen = () => {
   const { user } = useAuthStore();
   const { loadStations } = useCustomerStore();
   const { dashboardSummary, loadDashboard } = useTransactionStore();
+  const { unreadCount, loadNotifications } = useNotificationStore();
   const navigation = useNavigation<any>();
   const insets = useSafeAreaInsets();
 
   const [activeFilter, setActiveFilter] = useState<'Today' | 'This Month' | 'This Year'>('This Month');
   const [isCheckingGeofence, setIsCheckingGeofence] = useState<boolean>(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      void loadNotifications();
+    }, [loadNotifications]),
+  );
 
   useEffect(() => {
     loadStations();
@@ -79,6 +87,23 @@ const HomeScreen = () => {
               </View>
               <Text style={styles.nameText} numberOfLines={1}>{user?.name || (user?.firstName ? `${user.firstName} ${user.lastName || ''}` : null) || user?.fullName || 'Customer User'}</Text>
             </View>
+
+            <TouchableOpacity
+              style={styles.notifBellBtn}
+              activeOpacity={0.8}
+              onPress={() => navigation.navigate('Notifications')}
+              accessibilityRole="button"
+              accessibilityLabel="Open Notifications"
+            >
+              <Bell color="#FFFFFF" size={22} />
+              {unreadCount > 0 && (
+                <View style={styles.notifBadge}>
+                  <Text style={styles.notifBadgeText}>
+                    {unreadCount > 99 ? '99+' : unreadCount}
+                  </Text>
+                </View>
+              )}
+            </TouchableOpacity>
           </View>
         </View>
 
@@ -279,6 +304,37 @@ const styles = StyleSheet.create({
   },
   headerInfo: {
     flex: 1,
+  },
+  notifBellBtn: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(11, 150, 205, 0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 10,
+    position: 'relative',
+  },
+  notifBadge: {
+    position: 'absolute',
+    top: -3,
+    right: -3,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    paddingHorizontal: 4,
+    backgroundColor: '#EF4444',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1.5,
+    borderColor: '#052333',
+  },
+  notifBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '800',
   },
   statusRow: {
     flexDirection: 'row',
