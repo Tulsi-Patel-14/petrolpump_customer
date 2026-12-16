@@ -1,4 +1,4 @@
-import { PermissionsAndroid, Platform } from 'react-native';
+import { Linking, PermissionsAndroid, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import messaging, { FirebaseMessagingTypes } from '@react-native-firebase/messaging';
 import notifee, { AndroidImportance, EventType } from '@notifee/react-native';
@@ -7,12 +7,18 @@ import { navigateFromNotification } from '../navigation/navigationRef';
 
 const STORED_FCM_TOKEN_KEY = '@customer_fcm_token';
 const ANDROID_CHANNEL_ID = 'fuelpoint_customer_default';
-const CUSTOMER_SUPPORTED_ACTIONS = new Set(['VIEW_TRANSACTION', 'VIEW_INVOICE', 'VIEW_DETAILS']);
+const CUSTOMER_SUPPORTED_ACTIONS = new Set([
+  'VIEW_TRANSACTION',
+  'VIEW_INVOICE',
+  'VIEW_DETAILS',
+  'OPEN_LINK',
+  'ACKNOWLEDGE',
+]);
 
 export interface CustomerNotificationAction {
-  id: 'VIEW_TRANSACTION' | 'VIEW_INVOICE' | 'VIEW_DETAILS';
+  id: 'VIEW_TRANSACTION' | 'VIEW_INVOICE' | 'VIEW_DETAILS' | 'OPEN_LINK' | 'ACKNOWLEDGE';
   label: string;
-  actionType: 'VIEW_TRANSACTION' | 'VIEW_INVOICE' | 'VIEW_DETAILS';
+  actionType: 'VIEW_TRANSACTION' | 'VIEW_INVOICE' | 'VIEW_DETAILS' | 'OPEN_LINK' | 'ACKNOWLEDGE';
 }
 
 export interface CustomerNotification {
@@ -196,6 +202,8 @@ export const displayForegroundNotification = async (
     data: remoteMessage.data as Record<string, string> | undefined,
     android: {
       channelId,
+      smallIcon: 'ic_stat_fuel',
+      color: '#0B96CD',
       importance: AndroidImportance.HIGH,
       pressAction: { id: 'default' },
       ...(androidActions ? { actions: androidActions } : {}),
@@ -231,6 +239,15 @@ export const handleCustomerNotificationInteraction = (
 
   if (notificationId && resolvedAction && CUSTOMER_SUPPORTED_ACTIONS.has(resolvedAction)) {
     void executeCustomerNotificationAction(notificationId, resolvedAction);
+  }
+  if (resolvedAction === 'ACKNOWLEDGE') {
+    return;
+  }
+  if (resolvedAction === 'OPEN_LINK' && typeof data?.linkUrl === 'string' && data.linkUrl.trim()) {
+    const raw = data.linkUrl.trim();
+    const url = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+    Linking.openURL(url).catch(() => {});
+    return;
   }
   navigateFromNotification(data, resolvedAction);
 };
