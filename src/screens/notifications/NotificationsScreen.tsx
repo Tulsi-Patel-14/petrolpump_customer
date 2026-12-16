@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   FlatList,
+  Linking,
   Modal,
   RefreshControl,
   StyleSheet,
@@ -9,7 +10,7 @@ import {
   View,
 } from 'react-native';
 import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
-import { Bell, CheckCheck, FileText, Receipt, X } from 'lucide-react-native';
+import { Bell, Check, CheckCheck, ExternalLink, Eye, FileText, Fuel, Megaphone, Receipt, X } from 'lucide-react-native';
 import AppHeader from '../../components/AppHeader';
 import { useNotificationStore } from '../../store/notificationStore';
 import {
@@ -31,6 +32,7 @@ const NotificationsScreen = () => {
   const { notifications, unreadCount, loading, loadNotifications, markAsRead, markAllAsRead } =
     useNotificationStore();
   const [selected, setSelected] = useState<CustomerNotification | null>(null);
+  const [ackedIds, setAckedIds] = useState<Record<string, boolean>>({});
 
   useFocusEffect(
     useCallback(() => {
@@ -55,6 +57,7 @@ const NotificationsScreen = () => {
   };
 
   const handleAction = (item: CustomerNotification, actionId: 'VIEW_TRANSACTION' | 'VIEW_INVOICE') => {
+    if (!item.read) void markAsRead(item.id);
     void executeCustomerNotificationAction(item.id, actionId);
     setSelected(null);
     const txId = item.data?.transactionId;
@@ -68,12 +71,56 @@ const NotificationsScreen = () => {
     }
   };
 
+  const handleAcknowledge = (item: CustomerNotification) => {
+    if (!item.read) void markAsRead(item.id);
+    setAckedIds((prev) => ({ ...prev, [item.id]: true }));
+    void executeCustomerNotificationAction(item.id, 'ACKNOWLEDGE');
+  };
+
+  const handleOfferAction = (item: CustomerNotification) => {
+    if (!item.read) void markAsRead(item.id);
+    void executeCustomerNotificationAction(
+      item.id,
+      item.actionType === 'OPEN_LINK' ? 'OPEN_LINK' : 'VIEW_DETAILS',
+    );
+    setSelected(null);
+    const rawLink = typeof item.data?.linkUrl === 'string' ? item.data.linkUrl.trim() : '';
+    if (rawLink) {
+      const normalized = /^https?:\/\//i.test(rawLink) ? rawLink : `https://${rawLink}`;
+      Linking.openURL(normalized).catch(() => {});
+      return;
+    }
+    navigation.navigate('MainTabs', { screen: 'HomeTab' });
+  };
+
+  const hasConfiguredAction = (item: CustomerNotification, action: string) =>
+    item.actionType === action ||
+    (Array.isArray(item.actions) &&
+      item.actions.some((a) => a.actionType === action || a.id === action));
+
   const hasTransactionAction = (item: CustomerNotification) =>
     Boolean(
       item.data?.transactionId ||
-        item.actionType === 'VIEW_TRANSACTION' ||
-        item.actionType === 'VIEW_INVOICE',
+        hasConfiguredAction(item, 'VIEW_TRANSACTION') ||
+        hasConfiguredAction(item, 'VIEW_INVOICE'),
     );
+
+  const hasAcknowledgeAction = (item: CustomerNotification) =>
+    hasConfiguredAction(item, 'ACKNOWLEDGE');
+
+  const isAcknowledged = (item: CustomerNotification) =>
+    Boolean(ackedIds[item.id] || item.actionStatus === 'ACKNOWLEDGED');
+
+  const hasOfferAction = (item: CustomerNotification) =>
+    Boolean(
+      hasConfiguredAction(item, 'OPEN_LINK') ||
+        item.data?.linkUrl ||
+        item.data?.advertisementId ||
+        item.type === 'advertisement',
+    );
+
+  const hasDetailsAction = (item: CustomerNotification) =>
+    hasConfiguredAction(item, 'VIEW_DETAILS');
 
   return (
     <View style={styles.container}>
@@ -109,6 +156,9 @@ const NotificationsScreen = () => {
             onPress={() => handleOpenDetails(item)}
           >
             <View style={styles.row}>
+              <View style={styles.fuelIconBadge}>
+                <Fuel size={16} color="#0284C7" />
+              </View>
               <Text style={styles.title} numberOfLines={2}>
                 {item.title}
               </Text>
@@ -116,22 +166,75 @@ const NotificationsScreen = () => {
             </View>
             <Text style={styles.message}>{item.message}</Text>
             <Text style={styles.time}>{formatTime(item.createdAt)}</Text>
-            {hasTransactionAction(item) && (
+            {(hasTransactionAction(item) ||
+              hasDetailsAction(item) ||
+              hasAcknowledgeAction(item) ||
+              hasOfferAction(item)) && (
               <View style={styles.actionRow}>
-                <TouchableOpacity
-                  style={styles.actionBtn}
-                  onPress={() => handleAction(item, 'VIEW_TRANSACTION')}
-                >
-                  <Receipt size={14} color="#052333" />
-                  <Text style={styles.actionBtnText}>View Transaction</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={styles.actionBtnPrimary}
-                  onPress={() => handleAction(item, 'VIEW_INVOICE')}
-                >
-                  <FileText size={14} color="#FFFFFF" />
-                  <Text style={styles.actionBtnPrimaryText}>View Invoice</Text>
-                </TouchableOpacity>
+                {hasDetailsAction(item) && (
+                  <TouchableOpacity
+                    style={styles.actionBtn}
+                    onPress={() => {
+                      void executeCustomerNotificationAction(item.id, 'VIEW_DETAILS');
+                      handleOpenDetails(item);
+                    }}
+                  >
+                    <Eye size={14} color="#052333" />
+                    <Text style={styles.actionBtnText}>View Details</Text>
+                  </TouchableOpacity>
+                )}
+                {hasAcknowledgeAction(item) &&
+                  (isAcknowledged(item) ? (
+                    <View style={styles.ackedBadge}>
+                      <Check size={14} color="#0F766E" />
+                      <Text style={styles.ackedBadgeText}>Acknowledged</Text>
+                    </View>
+                  ) : (
+                    <TouchableOpacity
+                      style={styles.actionBtnPrimary}
+                      onPress={() => handleAcknowledge(item)}
+                    >
+                      <Check size={14} color="#FFFFFF" />
+                      <Text style={styles.actionBtnPrimaryText}>Got It</Text>
+                    </TouchableOpacity>
+                  ))}
+                {hasOfferAction(item) && (
+                  <TouchableOpacity
+                    style={styles.actionBtnPrimary}
+                    onPress={() => handleOfferAction(item)}
+                  >
+                    {item.data?.linkUrl ? (
+                      <ExternalLink size={14} color="#FFFFFF" />
+                    ) : (
+                      <Megaphone size={14} color="#FFFFFF" />
+                    )}
+                    <Text style={styles.actionBtnPrimaryText}>
+                      {hasConfiguredAction(item, 'OPEN_LINK')
+                        ? 'Open Link'
+                        : item.data?.linkUrl
+                          ? 'Open Offer'
+                          : 'View Offer'}
+                    </Text>
+                  </TouchableOpacity>
+                )}
+                {hasTransactionAction(item) && (
+                  <>
+                    <TouchableOpacity
+                      style={styles.actionBtn}
+                      onPress={() => handleAction(item, 'VIEW_TRANSACTION')}
+                    >
+                      <Receipt size={14} color="#052333" />
+                      <Text style={styles.actionBtnText}>View Transaction</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.actionBtnPrimary}
+                      onPress={() => handleAction(item, 'VIEW_INVOICE')}
+                    >
+                      <FileText size={14} color="#FFFFFF" />
+                      <Text style={styles.actionBtnPrimaryText}>View Invoice</Text>
+                    </TouchableOpacity>
+                  </>
+                )}
               </View>
             )}
           </TouchableOpacity>
@@ -183,6 +286,45 @@ const NotificationsScreen = () => {
                 </TouchableOpacity>
               </View>
             )}
+            {selected && hasAcknowledgeAction(selected) && (
+              <View style={styles.actionRow}>
+                {isAcknowledged(selected) ? (
+                  <View style={styles.ackedBadge}>
+                    <Check size={14} color="#0F766E" />
+                    <Text style={styles.ackedBadgeText}>Acknowledged</Text>
+                  </View>
+                ) : (
+                  <TouchableOpacity
+                    style={styles.actionBtnPrimary}
+                    onPress={() => handleAcknowledge(selected)}
+                  >
+                    <Check size={14} color="#FFFFFF" />
+                    <Text style={styles.actionBtnPrimaryText}>Got It</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            )}
+            {selected && hasOfferAction(selected) && (
+              <View style={styles.actionRow}>
+                <TouchableOpacity
+                  style={styles.actionBtnPrimary}
+                  onPress={() => handleOfferAction(selected)}
+                >
+                  {selected.data?.linkUrl ? (
+                    <ExternalLink size={14} color="#FFFFFF" />
+                  ) : (
+                    <Megaphone size={14} color="#FFFFFF" />
+                  )}
+                  <Text style={styles.actionBtnPrimaryText}>
+                    {selected.actionType === 'OPEN_LINK'
+                      ? 'Open Link'
+                      : selected.data?.linkUrl
+                        ? 'Open Offer'
+                        : 'View Offer'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            )}
           </View>
         </View>
       </Modal>
@@ -193,7 +335,7 @@ const NotificationsScreen = () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F5F8FA',
+    backgroundColor: '#F1F5F9',
   },
   markAllBtn: {
     flexDirection: 'row',
@@ -221,21 +363,36 @@ const styles = StyleSheet.create({
   },
   card: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 12,
-    padding: 14,
+    borderRadius: 14,
+    padding: 15,
     borderWidth: 1,
-    borderColor: '#E6EEF2',
+    borderColor: '#E2E8F0',
     marginBottom: 10,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 4,
+    elevation: 2,
   },
   unreadCard: {
-    borderColor: '#0B96CD',
-    backgroundColor: '#F0F9FD',
+    backgroundColor: '#F8FCFF',
+    borderColor: '#BAE6FD',
+    borderLeftWidth: 3.5,
+    borderLeftColor: '#0B96CD',
   },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
+    gap: 10,
+  },
+  fuelIconBadge: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#E0F2FE',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   title: {
     flex: 1,
@@ -293,6 +450,20 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     color: '#FFFFFF',
+  },
+  ackedBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: '#CCFBF1',
+  },
+  ackedBadgeText: {
+    color: '#0F766E',
+    fontSize: 12,
+    fontWeight: '700',
   },
   emptyBox: {
     alignItems: 'center',
