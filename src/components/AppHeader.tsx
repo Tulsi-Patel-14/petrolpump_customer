@@ -18,6 +18,15 @@ const AppHeader: React.FC<AppHeaderProps> = ({ title, showBack = false, onBackPr
   const navigation = useNavigation<any>();
   const insets = useSafeAreaInsets();
 
+  const handleProfilePress = () => {
+    const routeNames: string[] = navigation?.getState?.()?.routeNames ?? [];
+    if (routeNames.includes('ProfileTab')) {
+      navigation.navigate('ProfileTab');
+    } else if (routeNames.includes('MainTabs')) {
+      navigation.navigate('MainTabs', { screen: 'ProfileTab' });
+    }
+  };
+
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
       <View style={styles.innerContainer}>
@@ -37,7 +46,7 @@ const AppHeader: React.FC<AppHeaderProps> = ({ title, showBack = false, onBackPr
                   <Bell color={theme.colors.surface} size={24} />
                 </TouchableOpacity>
               )}
-              <TouchableOpacity onPress={() => navigation.navigate('ProfileTab')} style={styles.iconButton}>
+              <TouchableOpacity onPress={handleProfilePress} style={styles.iconButton}>
                 <User color={theme.colors.surface} size={24} />
               </TouchableOpacity>
             </View>

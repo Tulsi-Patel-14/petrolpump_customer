@@ -21,7 +21,12 @@ export const verifyGeofenceAndNavigate = async (
   try {
     const result = await locationService.checkStationGeofence(targetStation);
     if (result.isInside) {
-      navigation.navigate('QRTab');
+      const routeNames: string[] = navigation?.getState?.()?.routeNames ?? [];
+      if (routeNames.includes('QRTab')) {
+        navigation.navigate('QRTab');
+      } else if (routeNames.includes('MainTabs')) {
+        navigation.navigate('MainTabs', { screen: 'QRTab' });
+      }
       return true;
     } else {
       const msg = 'You are not at the petrol pump premises!';

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AppHeader from '../../components/AppHeader';
 import { useRoute, useNavigation } from '@react-navigation/native';
@@ -11,6 +11,7 @@ import { downloadReceiptPdf } from '../../utils/pdfReceiptGenerator';
 import { verifyGeofenceAndNavigate } from '../../utils/geofenceHelper';
 import AppButton from '../../components/AppButton';
 import LoadingScreen from '../../components/LoadingScreen';
+import { showCustomToast } from '../../store/toastStore';
 
 const TransactionDetailsScreen = () => {
   const route = useRoute<any>();
@@ -43,7 +44,11 @@ const TransactionDetailsScreen = () => {
     if (autoDownloadInvoice && transaction && !invoiceTriggeredRef.current) {
       invoiceTriggeredRef.current = true;
       setIsDownloading(true);
-      void Promise.resolve(downloadReceiptPdf(transaction)).finally(() => setIsDownloading(false));
+      void Promise.resolve(downloadReceiptPdf(transaction))
+        .catch((err: any) => {
+          showCustomToast(err?.message || 'Could not generate PDF receipt. Please try again.', 'red');
+        })
+        .finally(() => setIsDownloading(false));
     }
   }, [autoDownloadInvoice, transaction]);
 
@@ -167,26 +172,13 @@ const TransactionDetailsScreen = () => {
             onPress={async () => {
               setIsDownloading(true);
               try {
-                const targetFilePath = await downloadReceiptPdf(transaction);
-                const displayId = transaction.displayId || transaction.receiptNo || transaction.transactionId || transaction.id;
-                const fileName = `${displayId.replace(/[/\\?%*:|"<>]/g, '_')}.pdf`;
-                Alert.alert(
-                  'Receipt Saved',
-                  `Receipt for transaction ${displayId} has been successfully saved as PDF.\n\nFile: ${fileName}`,
-                  [
-                    {
-                      text: 'OK',
-                      onPress: () => {
-                        if (route.params?.fromQR) {
-                          verifyGeofenceAndNavigate(navigation);
-                        }
-                      }
-                    }
-                  ]
-                );
+                await downloadReceiptPdf(transaction);
+                if (route.params?.fromQR) {
+                  verifyGeofenceAndNavigate(navigation);
+                }
               } catch (err: any) {
                 console.error('Download receipt error:', err);
-                Alert.alert('Download Failed', err?.message || 'Could not generate PDF receipt. Please try again.');
+                showCustomToast(err?.message || 'Could not generate PDF receipt. Please try again.', 'red');
               } finally {
                 setIsDownloading(false);
               }

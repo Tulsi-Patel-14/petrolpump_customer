@@ -39,6 +39,7 @@ const RootNavigator = () => {
 
   useEffect(() => {
     if (!isAuthenticated) return;
+    flushPendingNotificationNavigation();
     void registerCustomerDeviceToken();
     void useNotificationStore.getState().loadNotifications();
     const cleanup = startCustomerPushListeners(() => {

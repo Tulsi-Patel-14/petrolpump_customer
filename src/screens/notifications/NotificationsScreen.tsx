@@ -132,7 +132,7 @@ const NotificationsScreen = () => {
           unreadCount > 0 ? (
             <TouchableOpacity onPress={() => void markAllAsRead()} style={styles.markAllBtn}>
               <CheckCheck size={16} color={theme.colors.surface} />
-              <Text style={styles.markAllText}>Read all</Text>
+              <Text style={styles.markAllText}></Text>
             </TouchableOpacity>
           ) : undefined
         }
@@ -141,6 +141,7 @@ const NotificationsScreen = () => {
       <FlatList
         data={notifications}
         keyExtractor={(item) => item.id}
+        removeClippedSubviews={false}
         contentContainerStyle={notifications.length === 0 ? styles.emptyContainer : styles.listContent}
         refreshControl={
           <RefreshControl

@@ -8,7 +8,10 @@ export const navigateFromNotification = (
   data?: Record<string, any> | null,
   actionId?: string,
 ) => {
-  if (!navigationRef.isReady()) {
+  const rootRouteNames: string[] = navigationRef.isReady()
+    ? navigationRef.getRootState()?.routeNames ?? []
+    : [];
+  if (!navigationRef.isReady() || !rootRouteNames.includes('MainTabs')) {
     pendingNav = { data: data ?? {}, actionId };
     return;
   }

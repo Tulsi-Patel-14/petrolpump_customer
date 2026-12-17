@@ -1,4 +1,4 @@
-import { Linking, PermissionsAndroid, Platform } from 'react-native';
+import { Linking, NativeModules, PermissionsAndroid, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import messaging, { FirebaseMessagingTypes } from '@react-native-firebase/messaging';
 import notifee, { AndroidImportance, EventType } from '@notifee/react-native';
@@ -202,7 +202,7 @@ export const displayForegroundNotification = async (
     data: remoteMessage.data as Record<string, string> | undefined,
     android: {
       channelId,
-      smallIcon: 'ic_stat_fuel',
+      smallIcon: 'ic_notification_petrolpump',
       color: '#0B96CD',
       importance: AndroidImportance.HIGH,
       pressAction: { id: 'default' },
@@ -239,6 +239,20 @@ export const handleCustomerNotificationInteraction = (
 
   if (notificationId && resolvedAction && CUSTOMER_SUPPORTED_ACTIONS.has(resolvedAction)) {
     void executeCustomerNotificationAction(notificationId, resolvedAction);
+  }
+  if (resolvedAction === 'OPEN_DOWNLOADED_RECEIPT') {
+    if (Platform.OS === 'android') {
+      const target = data?.fileUri || data?.filePath;
+      if (typeof target === 'string' && NativeModules.ReceiptFileModule?.openPdf) {
+        void NativeModules.ReceiptFileModule.openPdf(target).catch(() => {});
+      }
+    } else if (typeof data?.filePath === 'string') {
+      const fileUrl = data.filePath.startsWith('file://')
+        ? data.filePath
+        : `file://${data.filePath}`;
+      Linking.openURL(fileUrl).catch(() => {});
+    }
+    return;
   }
   if (resolvedAction === 'ACKNOWLEDGE') {
     return;

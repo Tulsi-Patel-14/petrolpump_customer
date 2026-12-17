@@ -1,6 +1,6 @@
-import { Platform, Alert, PermissionsAndroid } from 'react-native';
+import { Platform, PermissionsAndroid, NativeModules } from 'react-native';
 import RNFS from 'react-native-fs';
-import Share from 'react-native-share';
+import notifee, { AndroidImportance } from '@notifee/react-native';
 import jsPDF from 'jspdf';
 
 // Try importing RNHTMLtoPDF dynamically if available natively
@@ -262,10 +262,13 @@ export const generateReceiptHtml = (transaction: any, transactionId: string): st
   `;
 };
 
-const requestStoragePermission = async () => {
-  if (Platform.OS === 'android' && Platform.Version < 33) {
+const requestDownloadPermissions = async () => {
+  if (Platform.OS !== 'android') return true;
+  const androidVersion = Number(Platform.Version);
+
+  if (androidVersion < 29) {
     try {
-      const granted = await PermissionsAndroid.request(
+      await PermissionsAndroid.request(
         PermissionsAndroid.PERMISSIONS.WRITE_EXTERNAL_STORAGE,
         {
           title: 'Storage Permission Required',
@@ -275,13 +278,75 @@ const requestStoragePermission = async () => {
           buttonPositive: 'OK',
         }
       );
-      return granted === PermissionsAndroid.RESULTS.GRANTED;
     } catch (err) {
       console.warn('Storage permission error:', err);
-      return true;
     }
   }
+
+  if (androidVersion >= 33) {
+    try {
+      const hasNotifPerm = await PermissionsAndroid.check(
+        PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS,
+      );
+      if (!hasNotifPerm) {
+        await PermissionsAndroid.request(
+          PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS,
+          {
+            title: 'Notification Permission',
+            message: 'Allow notifications so you can open downloaded receipts directly from the notification bar.',
+            buttonNegative: 'No Thanks',
+            buttonPositive: 'Allow',
+          },
+        );
+      }
+    } catch (err) {
+      console.warn('Notification permission error:', err);
+    }
+  }
+
   return true;
+};
+
+const showFallbackReceiptNotification = async (
+  fileName: string,
+  filePath: string,
+  fileUri?: string,
+) => {
+  try {
+    let channelId: string | undefined;
+    if (Platform.OS === 'android') {
+      channelId = await notifee.createChannel({
+        id: 'fuelpoint_receipt_downloads',
+        name: 'Receipt Downloads',
+        importance: AndroidImportance.HIGH,
+        sound: 'default',
+      });
+    }
+
+    await notifee.displayNotification({
+      title: 'Receipt Downloaded',
+      body: `${fileName} saved. Tap to open.`,
+      data: {
+        actionType: 'OPEN_DOWNLOADED_RECEIPT',
+        filePath,
+        fileName,
+        ...(fileUri ? { fileUri } : {}),
+      },
+      ...(Platform.OS === 'android'
+        ? {
+            android: {
+              channelId,
+              smallIcon: 'ic_notification_petrolpump',
+              color: '#0B96CD',
+              importance: AndroidImportance.HIGH,
+              pressAction: { id: 'OPEN_DOWNLOADED_RECEIPT', launchActivity: 'default' },
+            },
+          }
+        : {}),
+    });
+  } catch (err) {
+    console.warn('Receipt notification display error:', err);
+  }
 };
 
 export const downloadReceiptPdf = async (transaction: any): Promise<string> => {
@@ -296,18 +361,13 @@ export const downloadReceiptPdf = async (transaction: any): Promise<string> => {
   const sanitizedFileName = transactionId.replace(/[/\\?%*:|"<>]/g, '_');
   const fileNameWithExt = `${sanitizedFileName}.pdf`;
 
-  await requestStoragePermission();
+  await requestDownloadPermissions();
 
   const htmlContent = generateReceiptHtml(transaction, transactionId);
 
-  let targetPath = '';
-
-  // Determine target directory on mobile device
-  let targetDir = Platform.OS === 'android'
-    ? RNFS.DownloadDirectoryPath || RNFS.DocumentDirectoryPath || RNFS.ExternalStorageDirectoryPath
-    : RNFS.DocumentDirectoryPath;
-
-  targetPath = `${targetDir}/${fileNameWithExt}`;
+  const iosTargetPath = `${RNFS.DocumentDirectoryPath}/${fileNameWithExt}`;
+  const androidTempPath = `${RNFS.CachesDirectoryPath}/${fileNameWithExt}`;
+  let generatedPath = Platform.OS === 'android' ? androidTempPath : iosTargetPath;
 
   let pdfGeneratedSuccessfully = false;
 
@@ -317,21 +377,20 @@ export const downloadReceiptPdf = async (transaction: any): Promise<string> => {
       const pdfOptions = {
         html: htmlContent,
         fileName: sanitizedFileName,
-        directory: Platform.OS === 'android' ? 'Download' : 'Documents',
+        directory: 'Documents',
       };
 
       const pdfFile = await RNHTMLtoPDF.convert(pdfOptions);
       if (pdfFile && pdfFile.filePath) {
-        // Copy created file to target path if needed
-        if (pdfFile.filePath !== targetPath) {
+        if (pdfFile.filePath !== generatedPath) {
           try {
-            if (await RNFS.exists(targetPath)) {
-              await RNFS.unlink(targetPath);
+            if (await RNFS.exists(generatedPath)) {
+              await RNFS.unlink(generatedPath);
             }
-            await RNFS.copyFile(pdfFile.filePath, targetPath);
+            await RNFS.copyFile(pdfFile.filePath, generatedPath);
           } catch (copyErr) {
             console.log('Using original pdf path:', pdfFile.filePath);
-            targetPath = pdfFile.filePath;
+            generatedPath = pdfFile.filePath;
           }
         }
         pdfGeneratedSuccessfully = true;
@@ -489,10 +548,10 @@ export const downloadReceiptPdf = async (transaction: any): Promise<string> => {
       const pdfDataUri = doc.output('datauristring');
       const base64Data = pdfDataUri.split(',')[1];
 
-      if (await RNFS.exists(targetPath)) {
-        await RNFS.unlink(targetPath);
+      if (await RNFS.exists(generatedPath)) {
+        await RNFS.unlink(generatedPath);
       }
-      await RNFS.writeFile(targetPath, base64Data, 'base64');
+      await RNFS.writeFile(generatedPath, base64Data, 'base64');
       pdfGeneratedSuccessfully = true;
     } catch (jsPdfErr) {
       console.error('jsPDF generation error:', jsPdfErr);
@@ -500,22 +559,35 @@ export const downloadReceiptPdf = async (transaction: any): Promise<string> => {
     }
   }
 
-  // Offer share / save to Files dialog if possible
-  try {
-    const fileUrl = Platform.OS === 'android' ? `file://${targetPath}` : targetPath;
-    if (Share && typeof Share.open === 'function') {
-      await Share.open({
-        url: fileUrl,
-        type: 'application/pdf',
-        filename: sanitizedFileName,
-        title: `Receipt ${transactionId}`,
-        subject: `Fuel Receipt - ${transactionId}`,
-        failOnCancel: false,
-      });
+  if (Platform.OS === 'android') {
+    const receiptFileModule = NativeModules.ReceiptFileModule;
+    if (receiptFileModule && typeof receiptFileModule.saveAndNotifyReceipt === 'function') {
+      const saved = await receiptFileModule.saveAndNotifyReceipt(
+        generatedPath,
+        fileNameWithExt,
+        'Receipt Downloaded',
+        `${fileNameWithExt} • Tap to open`,
+      );
+      return saved?.filePath || generatedPath;
     }
-  } catch (shareErr) {
-    console.log('Share prompt dismissed or unavailable:', shareErr);
+
+    // Fallback if native module is unavailable
+    const fallbackDir = RNFS.DownloadDirectoryPath || RNFS.DocumentDirectoryPath || RNFS.ExternalStorageDirectoryPath;
+    let fallbackPath = `${fallbackDir}/${fileNameWithExt}`;
+    if (generatedPath !== fallbackPath) {
+      try {
+        if (await RNFS.exists(fallbackPath)) {
+          await RNFS.unlink(fallbackPath);
+        }
+        await RNFS.copyFile(generatedPath, fallbackPath);
+      } catch {
+        fallbackPath = generatedPath;
+      }
+    }
+    await showFallbackReceiptNotification(fileNameWithExt, fallbackPath);
+    return fallbackPath;
   }
 
-  return targetPath;
+  await showFallbackReceiptNotification(fileNameWithExt, generatedPath);
+  return generatedPath;
 };
