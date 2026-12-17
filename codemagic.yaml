@@ -1,0 +1,130 @@
+workflows:
+  ios-unsigned-ipa:
+    name: iOS Unsigned IPA (Sideload)
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      vars:
+        XCODE_WORKSPACE: "PetrolpumpApp.xcworkspace"
+        XCODE_SCHEME: "PetrolpumpApp"
+        # Needed by ios/Podfile for @react-native-firebase Swift pods
+        USE_FRAMEWORKS: "static"
+        # Override in Codemagic UI environment variables or replace with a server URL reachable from your iPhone
+        API_URL: "http://192.168.1.36:5000/api/v1"
+      node: 20
+      xcode: latest
+      cocoapods: default
+    scripts:
+      - name: Create .env file
+        script: |
+          if [ -n "$API_URL" ]; then
+            echo "API_URL=$API_URL" > .env
+          fi
+      - name: Install npm dependencies
+        script: |
+          npm ci
+      - name: Apply react-native-screens codegen patch
+        script: |
+          if [ -f "patch-codegen.js" ]; then
+            node patch-codegen.js
+          fi
+      - name: Configure Node binary for Xcode
+        script: |
+          echo "export NODE_BINARY=$(command -v node)" > ios/.xcode.env.local
+      - name: Install CocoaPods dependencies
+        script: |
+          cd ios && pod install --repo-update
+      - name: Build unsigned iOS IPA
+        script: |
+          xcodebuild -workspace "ios/$XCODE_WORKSPACE" \
+            -scheme "$XCODE_SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build/ios/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_ENTITLEMENTS="" \
+            build
+          APP_PATH="build/ios/DerivedData/Build/Products/Release-iphoneos/PetrolpumpApp.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "Expected .app bundle not found at $APP_PATH"
+            exit 1
+          fi
+          rm -rf build/ios/Payload build/ios/ipa
+          mkdir -p build/ios/Payload build/ios/ipa
+          cp -R "$APP_PATH" build/ios/Payload/
+          (cd build/ios && zip -r ipa/PetrolpumpApp-unsigned.ipa Payload)
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+
+  ios-release-signed:
+    name: iOS Signed IPA (App Store / TestFlight)
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    integrations:
+      # Must match the App Store Connect API key integration name configured in Codemagic
+      app_store_connect: codemagic
+    environment:
+      ios_signing:
+        # Use ad_hoc for direct installation on registered UDID devices, or app_store for TestFlight / App Store
+        distribution_type: app_store
+        # Must match PRODUCT_BUNDLE_IDENTIFIER in ios/PetrolpumpApp.xcodeproj/project.pbxproj and Apple Developer Portal
+        bundle_identifier: com.petrolpumpapp
+      vars:
+        XCODE_WORKSPACE: "PetrolpumpApp.xcworkspace"
+        XCODE_SCHEME: "PetrolpumpApp"
+        # Needed by ios/Podfile for @react-native-firebase Swift pods
+        USE_FRAMEWORKS: "static"
+        # Override in Codemagic UI environment variables with your production API URL
+        API_URL: "https://your-production-api.com/api/v1"
+      node: 20
+      xcode: latest
+      cocoapods: default
+    scripts:
+      - name: Create .env file
+        script: |
+          if [ -n "$API_URL" ]; then
+            echo "API_URL=$API_URL" > .env
+          fi
+      - name: Install npm dependencies
+        script: |
+          npm ci
+      - name: Apply react-native-screens codegen patch
+        script: |
+          if [ -f "patch-codegen.js" ]; then
+            node patch-codegen.js
+          fi
+      - name: Configure Node binary for Xcode
+        script: |
+          echo "export NODE_BINARY=$(command -v node)" > ios/.xcode.env.local
+      - name: Install CocoaPods dependencies
+        script: |
+          cd ios && pod install --repo-update
+      - name: Set up code signing settings on Xcode project
+        script: |
+          xcode-project use-profiles
+      - name: Increment build number
+        script: |
+          cd ios && agvtool new-version -all "${PROJECT_BUILD_NUMBER:-1}"
+      - name: Build signed IPA for distribution
+        script: |
+          xcode-project build-ipa \
+            --workspace "$CM_BUILD_DIR/ios/$XCODE_WORKSPACE" \
+            --scheme "$XCODE_SCHEME"
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+      - $HOME/Library/Developer/Xcode/DerivedData/**/Build/**/*.dSYM
+    # publishing:
+    #   app_store_connect:
+    #     auth: integration
+    #     submit_to_testflight: true
+    #     submit_to_app_store: false
+    #   email:
+    #     recipients:
+    #       - your-email@example.com
+    #     notify:
+    #       success: true
+    #       failure: false
