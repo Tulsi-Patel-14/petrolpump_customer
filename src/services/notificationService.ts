@@ -1,7 +1,13 @@
 import { Linking, NativeModules, PermissionsAndroid, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import messaging, { FirebaseMessagingTypes } from '@react-native-firebase/messaging';
-import notifee, { AndroidImportance, EventType } from '@notifee/react-native';
+import notifee, {
+  AndroidAction,
+  AndroidImportance,
+  AndroidStyle,
+  EventType,
+  IOSNotificationCategoryAction,
+} from '@notifee/react-native';
 import { fetchWithAuth } from './apiClient';
 import { navigateFromNotification } from '../navigation/navigationRef';
 
@@ -52,7 +58,7 @@ const getDeviceInfo = (): string => `${Platform.OS} ${Platform.Version}`;
 export const ensureCustomerNotificationChannel = async (): Promise<string> => {
   return notifee.createChannel({
     id: ANDROID_CHANNEL_ID,
-    name: 'FuelPoint Alerts',
+    name: 'Vardan FuelPerks Alerts',
     importance: AndroidImportance.HIGH,
     sound: 'default',
   });
@@ -154,46 +160,166 @@ export const getCustomerRegisteredDevices = async (): Promise<RegisteredDevice[]
   return Array.isArray(res?.data) ? res.data : [];
 };
 
-const parseAndroidActions = (data?: Record<string, any>) => {
-  if (!data?.actions) return undefined;
-  let parsed: any = data.actions;
-  if (typeof parsed === 'string') {
-    try {
-      parsed = JSON.parse(parsed);
-    } catch {
-      return undefined;
+type SupportedCustomerActionId =
+  | 'VIEW_TRANSACTION'
+  | 'VIEW_INVOICE'
+  | 'VIEW_DETAILS'
+  | 'OPEN_LINK'
+  | 'ACKNOWLEDGE';
+
+interface ParsedCustomerAction {
+  id: SupportedCustomerActionId;
+  title: string;
+}
+
+const DEFAULT_CUSTOMER_ACTION_LABELS: Record<SupportedCustomerActionId, string> = {
+  VIEW_TRANSACTION: 'View Transaction',
+  VIEW_INVOICE: 'View Invoice',
+  VIEW_DETAILS: 'View Details',
+  OPEN_LINK: 'Open Link',
+  ACKNOWLEDGE: 'Got It',
+};
+
+const normalizeCustomerActionId = (rawValue: unknown): SupportedCustomerActionId | null => {
+  if (rawValue === null || rawValue === undefined) return null;
+  const val = String(rawValue).trim().toUpperCase().replace(/[\s-]+/g, '_');
+  if (val === 'VIEW_TRANSACTION' || val === 'TRANSACTION') return 'VIEW_TRANSACTION';
+  if (val === 'VIEW_INVOICE' || val === 'INVOICE') return 'VIEW_INVOICE';
+  if (val === 'VIEW_DETAILS' || val === 'VIEW' || val === 'DETAILS') return 'VIEW_DETAILS';
+  if (val === 'ACKNOWLEDGE' || val === 'GOT_IT' || val === 'ACK') return 'ACKNOWLEDGE';
+  if (val === 'OPEN_LINK' || val === 'LINK' || val === 'OPEN_URL' || val === 'OPEN_OFFER') {
+    return 'OPEN_LINK';
+  }
+  return null;
+};
+
+const extractCustomerLinkUrl = (data?: Record<string, any> | null): string => {
+  if (!data) return '';
+  const candidate = data.linkUrl || data.url || data.offerUrl || data.redirectUrl || '';
+  return typeof candidate === 'string' ? candidate.trim() : '';
+};
+
+const parseCustomerActions = (data?: Record<string, any>): ParsedCustomerAction[] => {
+  if (!data) return [];
+
+  const collected: ParsedCustomerAction[] = [];
+  const seen = new Set<SupportedCustomerActionId>();
+  const addAction = (id: SupportedCustomerActionId | null, customLabel?: unknown) => {
+    if (!id || seen.has(id)) return;
+    seen.add(id);
+    const labelStr = typeof customLabel === 'string' ? customLabel.trim() : '';
+    collected.push({
+      id,
+      title: labelStr || DEFAULT_CUSTOMER_ACTION_LABELS[id],
+    });
+  };
+
+  let rawActions: any = data.actions ?? data.buttons;
+  if (typeof rawActions === 'string') {
+    const trimmed = rawActions.trim();
+    if (trimmed.startsWith('[')) {
+      try {
+        rawActions = JSON.parse(trimmed);
+      } catch {
+        rawActions = trimmed.split(',').map((s) => s.trim());
+      }
+    } else if (trimmed.length > 0) {
+      rawActions = trimmed.split(',').map((s) => s.trim());
     }
   }
-  if (!Array.isArray(parsed)) return undefined;
 
-  const actions = parsed
-    .filter((item) => item && CUSTOMER_SUPPORTED_ACTIONS.has(String(item.actionType || item.id).toUpperCase()))
-    .slice(0, 3)
-    .map((item) => {
-      const id = String(item.actionType || item.id).toUpperCase();
-      return {
-        title: String(item.label || id),
-        pressAction: { id, launchActivity: 'default' },
-      };
-    });
+  if (Array.isArray(rawActions)) {
+    for (const item of rawActions) {
+      if (typeof item === 'string') {
+        addAction(normalizeCustomerActionId(item));
+      } else if (item && typeof item === 'object') {
+        const id = normalizeCustomerActionId(
+          item.actionType ?? item.id ?? item.type ?? item.action ?? item.key,
+        );
+        addAction(id, item.label ?? item.title ?? item.text);
+      }
+    }
+  }
 
-  return actions.length > 0 ? actions : undefined;
+  if (data.actionType) {
+    addAction(normalizeCustomerActionId(data.actionType), data.actionLabel);
+  }
+
+  if (extractCustomerLinkUrl(data)) {
+    addAction('OPEN_LINK', data.linkLabel);
+  }
+
+  return collected.slice(0, 3);
+};
+
+const buildAndroidActions = (parsed: ParsedCustomerAction[]): AndroidAction[] | undefined => {
+  if (parsed.length === 0) return undefined;
+  return parsed.map((action) => ({
+    title: action.title,
+    pressAction:
+      action.id === 'ACKNOWLEDGE'
+        ? { id: action.id }
+        : { id: action.id, launchActivity: 'default' },
+  }));
+};
+
+const ensureIOSCustomerCategory = async (
+  parsed: ParsedCustomerAction[],
+): Promise<string | undefined> => {
+  if (Platform.OS !== 'ios' || parsed.length === 0) return undefined;
+  const categoryId = `customer_${parsed.map((a) => a.id.toLowerCase()).join('_')}`;
+  const iosActions: IOSNotificationCategoryAction[] = parsed.map((action) => ({
+    id: action.id,
+    title: action.title,
+    foreground: action.id !== 'ACKNOWLEDGE',
+  }));
+  try {
+    await notifee.setNotificationCategories([{ id: categoryId, actions: iosActions }]);
+    return categoryId;
+  } catch (err) {
+    console.warn('[CustomerPush] Failed to register iOS notification categories:', err);
+    return undefined;
+  }
+};
+
+export const hasCustomerActionButtons = (data?: Record<string, any> | null): boolean =>
+  parseCustomerActions(data ?? undefined).length > 0;
+
+const clearSystemFcmNotifications = async (): Promise<void> => {
+  if (Platform.OS !== 'android') return;
+  try {
+    await NativeModules.FcmNotificationHelper?.clearSystemFcmNotifications?.();
+  } catch {
+    // Ignore if native module is unavailable
+  }
 };
 
 export const displayForegroundNotification = async (
   remoteMessage: FirebaseMessagingTypes.RemoteMessage,
+  options?: { replaceSystemBanner?: boolean },
 ): Promise<void> => {
   const title =
     remoteMessage.notification?.title ||
-    (typeof remoteMessage.data?.title === 'string' ? remoteMessage.data.title : 'FuelPoint');
+    (typeof remoteMessage.data?.title === 'string' ? remoteMessage.data.title : 'Vardan FuelPerks');
   const body =
     remoteMessage.notification?.body ||
-    (typeof remoteMessage.data?.message === 'string' ? remoteMessage.data.message : '');
+    (typeof remoteMessage.data?.message === 'string'
+      ? remoteMessage.data.message
+      : typeof remoteMessage.data?.body === 'string'
+        ? remoteMessage.data.body
+        : '');
 
   if (!title && !body) return;
 
   const channelId = await ensureCustomerNotificationChannel();
-  const androidActions = parseAndroidActions(remoteMessage.data as Record<string, any> | undefined);
+  const rawData = remoteMessage.data as Record<string, any> | undefined;
+  const parsedActions = parseCustomerActions(rawData);
+  const androidActions = buildAndroidActions(parsedActions);
+  const iosCategoryId = await ensureIOSCustomerCategory(parsedActions);
+
+  if (options?.replaceSystemBanner && Platform.OS === 'android') {
+    await clearSystemFcmNotifications();
+  }
 
   await notifee.displayNotification({
     id: remoteMessage.messageId || undefined,
@@ -203,12 +329,21 @@ export const displayForegroundNotification = async (
     android: {
       channelId,
       smallIcon: 'ic_notification_petrolpump',
-      color: '#0B96CD',
+      largeIcon: 'ic_notification_logo',
+      circularLargeIcon: true,
+      color: '#F5841F',
       importance: AndroidImportance.HIGH,
       pressAction: { id: 'default' },
+      ...(body ? { style: { type: AndroidStyle.BIGTEXT, text: body } } : {}),
       ...(androidActions ? { actions: androidActions } : {}),
     },
+    ...(iosCategoryId ? { ios: { categoryId: iosCategoryId } } : {}),
   });
+
+  if (options?.replaceSystemBanner && Platform.OS === 'android') {
+    await new Promise<void>((resolve) => setTimeout(resolve, 350));
+    await clearSystemFcmNotifications();
+  }
 };
 
 export const executeCustomerNotificationAction = async (
@@ -225,20 +360,26 @@ export const executeCustomerNotificationAction = async (
   }
 };
 
-export const handleCustomerNotificationInteraction = (
+export const handleCustomerNotificationInteraction = async (
   data?: Record<string, any> | null,
   actionId?: string,
-) => {
-  const notificationId = typeof data?.notificationId === 'string' ? data.notificationId : undefined;
+): Promise<void> => {
+  const notificationId =
+    typeof data?.notificationId === 'string'
+      ? data.notificationId
+      : typeof data?.id === 'string'
+        ? data.id
+        : undefined;
   const resolvedAction =
     actionId && actionId !== 'default'
-      ? actionId.toUpperCase()
-      : typeof data?.actionType === 'string' && data.actionType
-        ? data.actionType.toUpperCase()
-        : undefined;
+      ? normalizeCustomerActionId(actionId) ?? actionId.toUpperCase()
+      : normalizeCustomerActionId(data?.actionType);
 
   if (notificationId && resolvedAction && CUSTOMER_SUPPORTED_ACTIONS.has(resolvedAction)) {
-    void executeCustomerNotificationAction(notificationId, resolvedAction);
+    await Promise.allSettled([
+      executeCustomerNotificationAction(notificationId, resolvedAction),
+      markCustomerNotificationRead(notificationId),
+    ]);
   }
   if (resolvedAction === 'OPEN_DOWNLOADED_RECEIPT') {
     if (Platform.OS === 'android') {
@@ -257,13 +398,13 @@ export const handleCustomerNotificationInteraction = (
   if (resolvedAction === 'ACKNOWLEDGE') {
     return;
   }
-  if (resolvedAction === 'OPEN_LINK' && typeof data?.linkUrl === 'string' && data.linkUrl.trim()) {
-    const raw = data.linkUrl.trim();
-    const url = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
-    Linking.openURL(url).catch(() => {});
+  const rawLink = extractCustomerLinkUrl(data);
+  if (resolvedAction === 'OPEN_LINK' && rawLink) {
+    const url = /^https?:\/\//i.test(rawLink) ? rawLink : `https://${rawLink}`;
+    await Linking.openURL(url).catch(() => {});
     return;
   }
-  navigateFromNotification(data, resolvedAction);
+  navigateFromNotification(data, resolvedAction ?? undefined);
 };
 
 export const startCustomerPushListeners = (onIncomingNotification?: () => void): (() => void) => {
@@ -281,12 +422,12 @@ export const startCustomerPushListeners = (onIncomingNotification?: () => void):
   });
 
   const unsubOpenedApp = messaging().onNotificationOpenedApp((remoteMessage) => {
-    handleCustomerNotificationInteraction(remoteMessage.data);
+    void handleCustomerNotificationInteraction(remoteMessage.data);
   });
 
   const unsubNotifeeForeground = notifee.onForegroundEvent(({ type, detail }) => {
     if (type === EventType.PRESS || type === EventType.ACTION_PRESS) {
-      handleCustomerNotificationInteraction(
+      void handleCustomerNotificationInteraction(
         detail.notification?.data as Record<string, any> | undefined,
         detail.pressAction?.id,
       );
@@ -301,7 +442,7 @@ export const startCustomerPushListeners = (onIncomingNotification?: () => void):
     .getInitialNotification()
     .then((initialMessage) => {
       if (initialMessage) {
-        handleCustomerNotificationInteraction(initialMessage.data);
+        void handleCustomerNotificationInteraction(initialMessage.data);
       }
     })
     .catch((err) => console.warn('[CustomerPush] getInitialNotification failed:', err));
@@ -310,10 +451,13 @@ export const startCustomerPushListeners = (onIncomingNotification?: () => void):
     .getInitialNotification()
     .then((initial) => {
       if (initial?.notification) {
-        handleCustomerNotificationInteraction(
+        void handleCustomerNotificationInteraction(
           initial.notification.data as Record<string, any> | undefined,
           initial.pressAction?.id,
         );
+        if (initial.notification.id) {
+          void notifee.cancelNotification(initial.notification.id);
+        }
       }
     })
     .catch((err) => console.warn('[CustomerPush] notifee.getInitialNotification failed:', err));

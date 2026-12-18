@@ -337,7 +337,9 @@ const showFallbackReceiptNotification = async (
             android: {
               channelId,
               smallIcon: 'ic_notification_petrolpump',
-              color: '#0B96CD',
+              largeIcon: 'ic_notification_logo',
+              circularLargeIcon: true,
+              color: '#F5841F',
               importance: AndroidImportance.HIGH,
               pressAction: { id: 'OPEN_DOWNLOADED_RECEIPT', launchActivity: 'default' },
             },
