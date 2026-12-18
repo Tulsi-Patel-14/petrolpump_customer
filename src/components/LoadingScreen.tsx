@@ -1,7 +1,6 @@
 import React from 'react';
-import { View, ActivityIndicator, Text, StyleSheet } from 'react-native';
+import { View, ActivityIndicator, Text, StyleSheet, Image } from 'react-native';
 import { theme } from '../theme';
-import { Fuel } from 'lucide-react-native';
 
 interface LoadingScreenProps {
   message?: string;
@@ -12,11 +11,15 @@ const LoadingScreen: React.FC<LoadingScreenProps> = ({ message = 'Initializing s
     <View style={styles.container}>
       <View style={styles.centerContent}>
         <View style={styles.logoContainer}>
-          <Fuel color={theme.colors.secondary} size={48} />
+          <Image
+            source={require('../../assets/images/logo.png')}
+            style={styles.logoImage}
+            resizeMode="cover"
+          />
         </View>
-        <Text style={styles.brandTitle}>PETROLPUMP</Text>
+        <Text style={styles.brandTitle}>VARDAN FUELPERKS</Text>
         <View style={styles.badge}>
-          <Text style={styles.badgeText}>WORKER PORTAL</Text>
+          <Text style={styles.badgeText}>CUSTOMER PORTAL</Text>
         </View>
         <Text style={styles.subtitle}>Secure Discount & Fuel Redemption{'\n'}System</Text>
       </View>
@@ -45,9 +48,10 @@ const styles = StyleSheet.create({
     width: 100,
     height: 100,
     borderRadius: 50,
-    backgroundColor: theme.colors.primary,
+    backgroundColor: '#09172A',
     justifyContent: 'center',
     alignItems: 'center',
+    overflow: 'hidden',
     marginBottom: 20,
     borderWidth: 4,
     borderColor: '#E8F4FA',
@@ -56,6 +60,10 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.2,
     shadowRadius: 10,
     elevation: 8,
+  },
+  logoImage: {
+    width: '100%',
+    height: '100%',
   },
   brandTitle: {
     ...theme.typography.h1,

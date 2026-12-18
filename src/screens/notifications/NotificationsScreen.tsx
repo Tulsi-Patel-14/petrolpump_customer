@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   FlatList,
+  Image,
   Linking,
   Modal,
   RefreshControl,
@@ -10,7 +11,7 @@ import {
   View,
 } from 'react-native';
 import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
-import { Bell, Check, CheckCheck, ExternalLink, Eye, FileText, Fuel, Megaphone, Receipt, X } from 'lucide-react-native';
+import { Bell, Check, CheckCheck, ExternalLink, Eye, FileText, Megaphone, Receipt, X } from 'lucide-react-native';
 import AppHeader from '../../components/AppHeader';
 import { useNotificationStore } from '../../store/notificationStore';
 import {
@@ -158,7 +159,11 @@ const NotificationsScreen = () => {
           >
             <View style={styles.row}>
               <View style={styles.fuelIconBadge}>
-                <Fuel size={16} color="#0284C7" />
+                <Image
+                  source={require('../../../assets/images/logo.png')}
+                  style={styles.logoIcon}
+                  resizeMode="cover"
+                />
               </View>
               <Text style={styles.title} numberOfLines={2}>
                 {item.title}
@@ -391,9 +396,14 @@ const styles = StyleSheet.create({
     width: 34,
     height: 34,
     borderRadius: 17,
-    backgroundColor: '#E0F2FE',
+    backgroundColor: '#09172A',
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  logoIcon: {
+    width: '100%',
+    height: '100%',
   },
   title: {
     flex: 1,

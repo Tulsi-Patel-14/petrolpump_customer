@@ -49,7 +49,7 @@ const RootNavigator = () => {
   }, [isAuthenticated]);
 
   if (loading) {
-    return <LoadingScreen message="Starting FuelApp..." />;
+    return <LoadingScreen message="Starting Vardan FuelPerks..." />;
   }
 
   return (
