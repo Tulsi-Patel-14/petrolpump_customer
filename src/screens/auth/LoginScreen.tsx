@@ -8,6 +8,26 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Fuel, Phone, Lock, Hash } from 'lucide-react-native';
 import { useNavigation } from '@react-navigation/native';
 
+const getFriendlyAuthError = (error: any, fallback: string): string => {
+  const raw =
+    error?.response?.data?.message ||
+    error?.response?.data?.error ||
+    error?.message ||
+    (typeof error === 'string' ? error : '');
+  const cleaned = String(raw || '')
+    .replace(/\[Error:\s*|\]/g, '')
+    .replace(/^Error:\s*/i, '')
+    .trim();
+
+  if (
+    !cleaned ||
+    /request otp api failed|session check api failed|login api failed|api request failed|network request failed|check server ip/i.test(cleaned)
+  ) {
+    return fallback;
+  }
+  return cleaned;
+};
+
 const LoginScreen = () => {
   const [mobile, setMobile] = useState('');
   const [otpSent, setOtpSent] = useState(false);
@@ -28,14 +48,11 @@ const LoginScreen = () => {
     try {
       const res = await requestOtp(mobile);
       setOtpSent(true);
-      
-      const returnedOtp = res.data?.otp || res.otp || res.data?.data?.otp || '1234';
+
+      const returnedOtp = res?.data?.otp || res?.otp || res?.data?.data?.otp || '1234';
       Alert.alert('Demo OTP', `Your OTP is: ${returnedOtp}`);
     } catch (error: any) {
-      let errorMsg = error?.response?.data?.message || error?.message || (typeof error === 'string' ? error : 'Failed to send OTP.');
-      // Strip out '[Error: ...]' wrapping if the backend or Error object stringifies it that way
-      errorMsg = errorMsg.replace(/\[Error:\s*|\]/g, '').trim();
-      setErrorMessage(errorMsg);
+      setErrorMessage(getFriendlyAuthError(error, 'Unable to send OTP. Please try again.'));
     } finally {
       setLoading(false);
     }
@@ -55,11 +72,12 @@ const LoginScreen = () => {
 
     setLoading(true);
     try {
-      await login(mobile, override || otp);
+      const loggedIn = await login(mobile, override || otp);
+      if (!loggedIn) {
+        setErrorMessage('Unable to verify OTP. Please try again.');
+      }
     } catch (error: any) {
-      let errorMsg = error?.response?.data?.message || error?.message || (typeof error === 'string' ? error : 'An error occurred during login.');
-      errorMsg = errorMsg.replace(/\[Error:\s*|\]/g, '').trim();
-      setErrorMessage(errorMsg);
+      setErrorMessage(getFriendlyAuthError(error, 'An error occurred during login. Please try again.'));
     } finally {
       setLoading(false);
     }

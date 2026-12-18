@@ -19,33 +19,26 @@ export const useAuthStore = create<AuthState>((set) => ({
   isAuthenticated: false,
   user: null,
   requestOtp: async (mobile) => {
-    try {
-      const response = await fetchWithAuth('/auth/request-otp', {
-        method: 'POST',
-        body: JSON.stringify({ mobile })
-      });
-      return response;
-    } catch (e: any) {
-      console.error('Request OTP API failed:', e);
-      throw e;
+    const response = await fetchWithAuth('/auth/request-otp', {
+      method: 'POST',
+      body: JSON.stringify({ mobile }),
+    });
+    if (response && response.success === false) {
+      throw new Error(response.message || response.error || 'Unable to send OTP. Please try again.');
     }
+    return response;
   },
   login: async (mobile, otp) => {
-    try {
-      const response = await fetchWithAuth('/auth/verify-otp', {
-        method: 'POST',
-        body: JSON.stringify({ mobile, otp })
-      });
-      if (response.success) {
-        await AsyncStorage.setItem('userToken', response.data.token);
-        set({ isAuthenticated: true, user: response.data.customer });
-        return true;
-      }
-      return false;
-    } catch (e: any) {
-      console.error('Login API failed:', e);
-      throw e;
+    const response = await fetchWithAuth('/auth/verify-otp', {
+      method: 'POST',
+      body: JSON.stringify({ mobile, otp }),
+    });
+    if (response.success) {
+      await AsyncStorage.setItem('userToken', response.data.token);
+      set({ isAuthenticated: true, user: response.data.customer });
+      return true;
     }
+    throw new Error(response.message || response.error || 'Invalid OTP. Please try again.');
   },
   logout: async () => {
     await unregisterCustomerDeviceToken();
@@ -69,9 +62,8 @@ export const useAuthStore = create<AuthState>((set) => ({
           return;
         }
       }
-    } catch (e) {
-      console.error('Session check API failed:', e);
-      // Clear bad/expired token so it is not retried on next app open
+    } catch {
+      // Clear bad/expired token silently so normal users go cleanly to login
       await AsyncStorage.removeItem('userToken');
     }
     set({ isAuthenticated: false, user: null });

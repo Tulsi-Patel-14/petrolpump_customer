@@ -28,8 +28,8 @@ const RootNavigator = () => {
             setTimeout(() => reject(new Error('Session check timed out')), 10000)
           )
         ]);
-      } catch (e) {
-        console.warn('Session check failed or timed out, continuing as logged out.');
+      } catch {
+        // Continue silently as logged out when session check fails or times out
       } finally {
         setLoading(false);
       }

@@ -29,11 +29,11 @@ export const fetchWithAuth = async (endpoint: string, options: RequestInit = {})
     });
   } catch (err: any) {
     if (err.name === 'AbortError') {
-      console.warn(`[API Timeout] Call to ${BASE_URL}${endpoint} timed out.`);
-      throw new Error(`Connection timed out (${API_BASE_URL}).`);
+      console.log(`[API Timeout] Call to ${BASE_URL}${endpoint} timed out.`);
+      throw new Error('Connection timed out. Please check your internet connection and try again.');
     }
-    console.warn(`[API Network Error] Call to ${BASE_URL}${endpoint} failed:`, err);
-    throw new Error(`Network request failed (${API_BASE_URL}). Check server IP.`);
+    console.log(`[API Network Error] Call to ${BASE_URL}${endpoint} failed:`, err);
+    throw new Error('Unable to connect to the server. Please check your internet connection and try again.');
   } finally {
     clearTimeout(timeoutId);
   }
@@ -43,15 +43,15 @@ export const fetchWithAuth = async (endpoint: string, options: RequestInit = {})
   try {
     data = text ? JSON.parse(text) : {};
   } catch (e) {
-    console.error('Failed to parse JSON response:', text);
-    throw new Error(`Invalid response from server. Status: ${response.status}`);
+    console.log('Failed to parse JSON response:', text);
+    throw new Error('Unable to process server response. Please try again.');
   }
 
   if (!response.ok) {
     if (response.status === 401) {
       await AsyncStorage.removeItem('userToken');
     }
-    throw new Error(data.message || `API request failed with status ${response.status}`);
+    throw new Error(data.message || data.error || 'Something went wrong. Please try again.');
   }
 
   return data;
